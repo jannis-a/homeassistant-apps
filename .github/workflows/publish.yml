@@ -119,39 +119,46 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.slug }}-v${{ needs.prepare.outputs.version }}
     steps:
-      - id: check
+      - name: Check for an existing release
+        id: check
         run: |
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             && echo "exists=true" >> "$GITHUB_OUTPUT" || true
-      - if: steps.check.outputs.exists != 'true'
+      - name: Checkout with history and tags
+        if: steps.check.outputs.exists != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # The tag locally first, so that git-cliff puts the commits under the
       # version.
-      - if: steps.check.outputs.exists != 'true'
+      - name: Tag the version locally
+        if: steps.check.outputs.exists != 'true'
         run: git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$GITHUB_SHA"
-      - if: steps.check.outputs.exists != 'true'
+      - name: Generate CHANGELOG.md
+        if: steps.check.outputs.exists != 'true'
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           args: >-
             --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
             --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
             --output ${{ inputs.app }}/CHANGELOG.md
-      - if: steps.check.outputs.exists != 'true'
+      - name: Generate the release notes
+        if: steps.check.outputs.exists != 'true'
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           args: >-
             --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
             --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
             --latest --strip all --output notes.md
-      - if: steps.check.outputs.exists != 'true'
+      - name: Create the release
+        if: steps.check.outputs.exists != 'true'
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" \
             --title "$NAME $VERSION" --notes-file notes.md
       # Only on main; skipped by release.yml's paths-ignore anyway, and a
       # push with GITHUB_TOKEN triggers no workflow.
-      - if: steps.check.outputs.exists != 'true' && github.ref == 'refs/heads/main'
+      - name: Commit CHANGELOG.md to main
+        if: steps.check.outputs.exists != 'true' && github.ref == 'refs/heads/main'
         run: |
           git diff --quiet -- "$APP/CHANGELOG.md" && exit 0
           git config user.name "github-actions[bot]"
