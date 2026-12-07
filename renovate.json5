@@ -30,6 +30,16 @@
     },
   ],
   packageRules: [
+    // The apt packages the Dockerfile pins, from the Ubuntu release of the
+    // alloy image (noble); security fixes reach noble-updates as well.
+    {
+      matchDatasources: [
+        'deb',
+      ],
+      registryUrls: [
+        'https://archive.ubuntu.com/ubuntu?suite=noble-updates&components=main&binaryArch=amd64',
+      ],
+    },
     // The app's version has no room for the digest the Dockerfile pins.
     {
       matchManagers: [
