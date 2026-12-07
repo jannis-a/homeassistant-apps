@@ -118,10 +118,10 @@ jobs:
           container-registry-password: ${{ secrets.GITHUB_TOKEN }}
           skip-existing: ${{ needs.prepare.outputs.version }}
 
-  # The tag <slug>-v<version>, a GitHub release with the version's
-  # changelog as notes, and the app's CHANGELOG.md regenerated from the
-  # commits (cliff.toml) on main. A tag without a release, as published
-  # before releases existed, gets its release.
+  # The tag <slug>-v<version>, the GitHub release <slug>-<version> with the
+  # version's changelog as notes, and the app's CHANGELOG.md regenerated
+  # from the commits (cliff.toml) on main. A tag without a release, as
+  # published before releases existed, gets its release.
   release:
     needs: [prepare, manifest]
     # Also when build and manifest are skipped as published.
@@ -132,7 +132,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       APP: ${{ inputs.app }}
-      NAME: ${{ needs.prepare.outputs.name }}
       SLUG: ${{ needs.prepare.outputs.slug }}
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.slug }}-v${{ needs.prepare.outputs.version }}
@@ -174,7 +173,7 @@ jobs:
         if: steps.check.outputs.exists != 'true'
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" \
-            --title "$NAME $VERSION" --notes-file notes.md
+            --title "$SLUG-$VERSION" --notes-file notes.md
       # Only on main; skipped by release.yml's paths-ignore anyway, and a
       # push with GITHUB_TOKEN triggers no workflow.
       - name: Commit CHANGELOG.md to main
