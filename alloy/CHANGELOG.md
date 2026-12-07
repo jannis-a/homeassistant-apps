@@ -1,20 +1,36 @@
 # Changelog
 
-Versions are `<Alloy version>.<release>`. A version ending in `.0` without
-an entry here only updates Alloy: see its
-[release notes](https://github.com/grafana/alloy/releases).
+Generated from the commits touching this app. Versions are
+`<upstream version>.<release>`: an upstream update resets the release to 0.
+
+## 1.22.0.1
+
+### Dependencies
+
+- pin curl and jq for Renovate ([#8](https://github.com/jannis-a/homeassistant-apps/pull/8))
+
+## 1.22.0.0
+
+### Dependencies
+
+- update docker.io/grafana/alloy docker tag to v1.22.0 ([#6](https://github.com/jannis-a/homeassistant-apps/pull/6))
 
 ## 1.21.3.2
 
-- cAdvisor's "Found node without any CPU" warnings, 7 every 5 minutes on a
-  Raspberry Pi 5, are no longer sent to Loki. They stay in the journal.
+### Fixes
+
+- drop cAdvisor's "Found node without any CPU" warnings ([#4](https://github.com/jannis-a/homeassistant-apps/pull/4))
 
 ## 1.21.3.1
 
-- The options `metrics_api_key` and `logs_api_key` are now `metrics_token`
-  and `logs_token`: set them again after the update, the app doesn't start
-  without them.
+### Features
+
+- **Breaking:** metrics_token and logs_token instead of *_api_key ([#3](https://github.com/jannis-a/homeassistant-apps/pull/3))
+
+  They are sent as bearer tokens. Set them again after the update.
 
 ## 1.21.3.0
 
-First release, with Alloy 1.21.3.
+### Features
+
+- add the Grafana Alloy app ([#1](https://github.com/jannis-a/homeassistant-apps/pull/1))
