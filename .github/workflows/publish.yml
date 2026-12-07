@@ -1,7 +1,8 @@
 # Publishes one app's version: signed images per architecture and a
 # multi-arch manifest on ghcr.io (the image in its config.yaml), the tag
-# <slug>-v<version> and its GitHub release. Skipped if the version is
-# already published.
+# <slug>-v<version> and its GitHub release. The images are only built if
+# the version isn't on the registry yet; the release is created whenever it
+# is missing.
 name: publish
 
 on:
@@ -26,6 +27,7 @@ jobs:
       architectures: ${{ steps.info.outputs.architectures }}
       image_name: ${{ steps.info.outputs.image_name }}
       registry_prefix: ${{ steps.info.outputs.registry_prefix }}
+      published: ${{ steps.published.outputs.published }}
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +47,16 @@ jobs:
             echo "image_name=${image##*/}"
             echo "registry_prefix=${image%/*}"
           } >> "$GITHUB_OUTPUT"
+      # The image is public; a failed lookup builds, and the builder's
+      # skip-existing still keeps an existing tag.
+      - name: Check whether the version is published
+        id: published
+        env:
+          IMAGE: ${{ steps.info.outputs.registry_prefix }}/${{ steps.info.outputs.image_name }}:${{ steps.info.outputs.version }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: matrix
         uses: home-assistant/builder/actions/prepare-multi-arch-matrix@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
         with:
@@ -54,6 +66,7 @@ jobs:
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -79,13 +92,16 @@ jobs:
             io.hass.name=${{ needs.prepare.outputs.name }}
             io.hass.description=${{ needs.prepare.outputs.description }}
             io.hass.url=https://github.com/${{ github.repository }}/tree/main/${{ inputs.app }}
-          cache-gha-scope: ${{ inputs.app }}-${{ matrix.arch }}
+          # Builds are rare and the GitHub Actions cache is evicted after a
+          # week; the inline cache of the latest image is enough.
+          cache-gha: "false"
           container-registry-password: ${{ secrets.GITHUB_TOKEN }}
           skip-existing: ${{ needs.prepare.outputs.version }}
           push: "true"
 
   manifest:
     needs: [prepare, build]
+    if: needs.prepare.outputs.published != 'true'
     runs-on: ubuntu-26.04
     permissions:
       id-token: write # keyless Cosign signatures
@@ -108,6 +124,8 @@ jobs:
   # before releases existed, gets its release.
   release:
     needs: [prepare, manifest]
+    # Also when build and manifest are skipped as published.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -134,12 +152,14 @@ jobs:
       - name: Tag the version locally
         if: steps.check.outputs.exists != 'true'
         run: git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$GITHUB_SHA"
+      # The action pastes args into its shell command: quoted, or the shell
+      # expands the globs.
       - name: Generate CHANGELOG.md
         if: steps.check.outputs.exists != 'true'
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           args: >-
-            --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
+            --include-path '${{ inputs.app }}/**' --exclude-path '${{ inputs.app }}/CHANGELOG.md'
             --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
             --output ${{ inputs.app }}/CHANGELOG.md
       - name: Generate the release notes
@@ -147,7 +167,7 @@ jobs:
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           args: >-
-            --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
+            --include-path '${{ inputs.app }}/**' --exclude-path '${{ inputs.app }}/CHANGELOG.md'
             --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
             --latest --strip all --output notes.md
       - name: Create the release
