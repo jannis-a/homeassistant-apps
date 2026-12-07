@@ -1,6 +1,7 @@
 # Publishes one app's version: signed images per architecture and a
-# multi-arch manifest on ghcr.io (the image in its config.yaml), and the tag
-# <slug>-v<version>. Skipped if the version is already published.
+# multi-arch manifest on ghcr.io (the image in its config.yaml), the tag
+# <slug>-v<version> and its GitHub release. Skipped if the version is
+# already published.
 name: publish
 
 on:
@@ -101,16 +102,69 @@ jobs:
           container-registry-password: ${{ secrets.GITHUB_TOKEN }}
           skip-existing: ${{ needs.prepare.outputs.version }}
 
-  tag:
+  # The tag <slug>-v<version>, a GitHub release with the version's
+  # changelog as notes, and the app's CHANGELOG.md regenerated from the
+  # commits (cliff.toml) on main. A tag without a release, as published
+  # before releases existed, gets its release.
+  release:
     needs: [prepare, manifest]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP: ${{ inputs.app }}
+      NAME: ${{ needs.prepare.outputs.name }}
+      SLUG: ${{ needs.prepare.outputs.slug }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.slug }}-v${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - env:
-          TAG: ${{ needs.prepare.outputs.slug }}-v${{ needs.prepare.outputs.version }}
+      - name: Check for an existing release
+        id: check
         run: |
-          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null && exit 0
-          git tag "$TAG"
-          git push origin "$TAG"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            && echo "exists=true" >> "$GITHUB_OUTPUT" || true
+      - name: Checkout with history and tags
+        if: steps.check.outputs.exists != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The tag locally first, so that git-cliff puts the commits under the
+      # version.
+      - name: Tag the version locally
+        if: steps.check.outputs.exists != 'true'
+        run: git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$GITHUB_SHA"
+      - name: Generate CHANGELOG.md
+        if: steps.check.outputs.exists != 'true'
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          args: >-
+            --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
+            --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
+            --output ${{ inputs.app }}/CHANGELOG.md
+      - name: Generate the release notes
+        if: steps.check.outputs.exists != 'true'
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          args: >-
+            --include-path ${{ inputs.app }}/** --exclude-path ${{ inputs.app }}/CHANGELOG.md
+            --tag-pattern ^${{ needs.prepare.outputs.slug }}-v
+            --latest --strip all --output notes.md
+      - name: Create the release
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "$NAME $VERSION" --notes-file notes.md
+      # Only on main; skipped by release.yml's paths-ignore anyway, and a
+      # push with GITHUB_TOKEN triggers no workflow.
+      - name: Commit CHANGELOG.md to main
+        if: steps.check.outputs.exists != 'true' && github.ref == 'refs/heads/main'
+        run: |
+          git diff --quiet -- "$APP/CHANGELOG.md" && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c changelog
+          git commit -m "chore($SLUG): changelog for $VERSION" -- "$APP/CHANGELOG.md"
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
